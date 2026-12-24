@@ -64,7 +64,11 @@ skip_covered = false
 
 [tool.coverage.run]
 branch = true
-source = ["referencing"]
+source = ["virtue"]
+omit = [
+  "*/virtue/tests/samples/*",
+  "*/virtue/tests/temp/*",
+]
 dynamic_context = "test_function"
 
 [tool.coverage.report]
