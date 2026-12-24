@@ -8,7 +8,7 @@ source = "vcs"
 [project]
 name = "virtue"
 description = "After trial comes virtue. A test runner for good."
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 readme = "README.rst"
 license = "MIT"
 license-files = ["COPYING"]
@@ -21,11 +21,10 @@ classifiers = [
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Programming Language :: Python :: Implementation :: CPython",
   "Programming Language :: Python :: Implementation :: PyPy",
 ]
@@ -34,7 +33,7 @@ dependencies = [
   "attrs>=22.2.0",
   "click",
   "colorama",
-  "pyrsistent",
+  "rpds-py>=0.29.0",
 ]
 
 [project.scripts]
@@ -55,7 +54,7 @@ docs = [
   "sphinx-copybutton",
   "sphinxcontrib-spelling",
   "sphinxext-opengraph",
-  "pyenchant>=3.3.0rc1",  # Until pyenchant/pyenchant#302 is released...
+  "pyenchant",
 ]
 
 [tool.coverage.html]

@@ -2,16 +2,38 @@
 Runners execute loaded tests.
 """
 
+from collections.abc import Iterable
+from typing import Any, overload
 import unittest
 import warnings
 
-import attr
+import attrs
 
 from virtue.locators import ObjectLocator
 from virtue.reporters import Counter
 
 
-def run(tests=(), reporter=None, stop_after=None):
+@overload
+def run(
+    tests: Iterable[str] = (),
+    reporter: None = None,
+    stop_after: int | None = None,
+) -> Counter: ...
+
+
+@overload
+def run[R](
+    tests: Iterable[str] = (),
+    reporter: R = ...,
+    stop_after: int | None = None,
+) -> R: ...
+
+
+def run(
+    tests: Iterable[str] = (),
+    reporter: Any = None,
+    stop_after: int | None = None,
+) -> Any:
     """
     Run the tests that are loaded by each of the strings provided.
 
@@ -48,45 +70,45 @@ def run(tests=(), reporter=None, stop_after=None):
     getattr(reporter, "startTestRun", lambda: None)()
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        suite.run(reporter)
+        suite.run(reporter)  # ty: ignore[invalid-argument-type]
     getattr(reporter, "stopTestRun", lambda: None)()
     return reporter
 
 
-@attr.s(eq=False)
+@attrs.define(eq=False, slots=False)
 class _StopAfterWrapper:  # noqa: PLW1641
     """
     Wrap a reporter to stop after a specified number of non-successes.
 
     """
 
-    _limit = attr.ib()
-    _reporter = attr.ib()
+    _limit: int
+    _reporter: Any
 
-    _seen = attr.ib(default=0)
+    _seen: int = 0
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         return self._reporter == other
 
-    def __ne__(self, other):
+    def __ne__(self, other: object) -> bool:
         return not self == other
 
-    def __getattr__(self, attr):
+    def __getattr__(self, attr: str) -> Any:
         return getattr(self._reporter, attr)
 
-    def addError(self, *args, **kwargs):
+    def addError(self, *args: Any, **kwargs: Any) -> None:
         self._see_nonsuccess()
         self._reporter.addError(*args, **kwargs)
 
-    def addFailure(self, *args, **kwargs):
+    def addFailure(self, *args: Any, **kwargs: Any) -> None:
         self._see_nonsuccess()
         self._reporter.addFailure(*args, **kwargs)
 
-    def addUnexpectedSuccess(self, *args, **kwargs):
+    def addUnexpectedSuccess(self, *args: Any, **kwargs: Any) -> None:
         self._see_nonsuccess()
         self._reporter.addUnexpectedSuccess(*args, **kwargs)
 
-    def _see_nonsuccess(self):
+    def _see_nonsuccess(self) -> None:
         self._seen += 1
         if self._seen == self._limit:
             self.shouldStop = True

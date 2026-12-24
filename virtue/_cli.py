@@ -1,5 +1,7 @@
+from collections.abc import Callable
 from pkgutil import resolve_name
 from textwrap import dedent
+from typing import Any, ClassVar
 
 import click
 
@@ -15,7 +17,7 @@ from virtue.runner import run
 class _Reporter(click.ParamType):
     name = "reporter"
 
-    _BUILT_IN = {
+    _BUILT_IN: ClassVar[dict[str, Callable[[], Any]]] = {
         "default": ComponentizedReporter,
         "dots": ComponentizedReporter,
         "json": lambda: ComponentizedReporter(outputter=JSONOutputter()),
@@ -23,7 +25,12 @@ class _Reporter(click.ParamType):
         "tree": lambda: ComponentizedReporter(outputter=TreeOutputter()),
     }
 
-    def convert(self, value, param, ctx):
+    def convert(
+        self,
+        value: Any,
+        param: click.Parameter | None,
+        ctx: click.Context | None,
+    ) -> Any:
         if not isinstance(value, str):
             return value
 
@@ -38,7 +45,7 @@ class _Reporter(click.ParamType):
         return Reporter()
 
 
-@click.command(context_settings=dict(help_option_names=["-h", "--help"]))  # type: ignore[arg-type]
+@click.command(context_settings=dict(help_option_names=["-h", "--help"]))
 @click.version_option(prog_name="virtue")
 @click.option(
     "--reporter",
@@ -65,7 +72,7 @@ class _Reporter(click.ParamType):
 )
 @click.argument("tests", nargs=-1)
 @click.pass_context
-def main(context, **kwargs):
+def main(context: click.Context, **kwargs: Any) -> None:
     """
     `virtue` discovers and runs tests found in the given objects.
 

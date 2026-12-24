@@ -1,10 +1,11 @@
 from operator import attrgetter
 from pathlib import Path
 from unittest import TestCase
+import importlib
 import shutil
 
 from virtue import locators
-from virtue.loaders import AttributeLoader
+from virtue.loaders import AttributeLoader, ModuleLoader
 
 
 class TestObjectLocator(TestCase):
@@ -158,13 +159,19 @@ class TestObjectLocator(TestCase):
         package = self.create_package_with_tests(locator)
         cases = locator.locate_in(package)
         self.assertEqual(
-            sorted(case.name for case in cases),
+            sorted(cases, key=attrgetter("name")),
             [
-                "virtue.tests.temp",
-                "virtue.tests.temp.bar",
-                "virtue.tests.temp.sub",
-                "virtue.tests.temp.sub.test_quux",
-                "virtue.tests.temp.test_baz",
+                ModuleLoader(locator=locator, name="virtue.tests.temp"),
+                ModuleLoader(locator=locator, name="virtue.tests.temp.bar"),
+                ModuleLoader(locator=locator, name="virtue.tests.temp.sub"),
+                ModuleLoader(
+                    locator=locator,
+                    name="virtue.tests.temp.sub.test_quux",
+                ),
+                ModuleLoader(
+                    locator=locator,
+                    name="virtue.tests.temp.test_baz",
+                ),
             ],
         )
 
@@ -173,10 +180,16 @@ class TestObjectLocator(TestCase):
         package = self.create_package_with_tests(locator)
         cases = locator.locate_in(package)
         self.assertEqual(
-            sorted(case.name for case in cases),
+            sorted(cases, key=attrgetter("name")),
             [
-                "virtue.tests.temp.sub.test_quux",
-                "virtue.tests.temp.test_baz",
+                ModuleLoader(
+                    locator=locator,
+                    name="virtue.tests.temp.sub.test_quux",
+                ),
+                ModuleLoader(
+                    locator=locator,
+                    name="virtue.tests.temp.test_baz",
+                ),
             ],
         )
 
@@ -198,9 +211,7 @@ class TestObjectLocator(TestCase):
         (subpackage / "__init__.py").write_bytes(b"")
         (subpackage / "test_quux.py").write_bytes(b"")
 
-        from virtue.tests import temp as package
-
-        return package
+        return importlib.import_module("virtue.tests.temp")
 
 
 # Used to check that we locate or blow up properly on unbound methods

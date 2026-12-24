@@ -6,7 +6,7 @@ import os
 import re
 import unittest
 
-from pyrsistent import v
+from rpds import Queue
 
 from virtue import runner
 from virtue.reporters import (
@@ -140,8 +140,8 @@ class TestRun(unittest.TestCase):
         self.assertEqual(
             result,
             Recorder(
-                successes=v(
-                    virtue.tests.samples.one_successful_test.Foo("test_foo"),
+                successes=Queue(
+                    [virtue.tests.samples.one_successful_test.Foo("test_foo")],
                 ),
             ),
         )
@@ -151,13 +151,14 @@ class TestRunOutput(unittest.TestCase):
     outputter_cls = Outputter
 
     def assertOutputIs(self, expected, **kwargs):
+        stream = StringIO()
         reporter = ComponentizedReporter(
             outputter=self.outputter_cls(colored=False, line_width=40),
-            stream=StringIO(),
+            stream=stream,
             time=lambda: 0,
         )
         runner.run(reporter=reporter, **kwargs)
-        got = reporter.stream.getvalue()
+        got = stream.getvalue()
 
         dedented = dedent(expected)
         dedented = dedented.removeprefix("\n")
@@ -534,13 +535,14 @@ class TestTreeOutput(TestRunOutput):
 
 class TestJSONOutput(unittest.TestCase):
     def run_json(self, **kwargs):
+        stream = StringIO()
         reporter = ComponentizedReporter(
             outputter=JSONOutputter(),
-            stream=StringIO(),
+            stream=stream,
             time=lambda: 0,
         )
         runner.run(reporter=reporter, **kwargs)
-        return json.loads(reporter.stream.getvalue())
+        return json.loads(stream.getvalue())
 
     def test_successful_run(self):
         got = self.run_json(

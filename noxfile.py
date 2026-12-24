@@ -9,7 +9,14 @@ PYPROJECT = ROOT / "pyproject.toml"
 DOCS = ROOT / "docs"
 PACKAGE = ROOT / "virtue"
 
-SUPPORTED = ["3.10", "pypy3.11", "3.11", "3.12", "3.13", "3.14t", "3.14"]
+SUPPORTED = [
+    "pypy3.12",
+    "3.12",
+    "3.13",
+    "3.14",
+    "3.15t",
+    "3.15",
+]
 LATEST = SUPPORTED[-1]
 
 nox.options.default_venv_backend = "uv"

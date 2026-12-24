@@ -29,6 +29,27 @@ pygments_dark_style = "one-dark"
 
 html_theme = "furo"
 
+nitpick_ignore = [
+    ("py:class", "R"),
+]
+
+_TYPE_ALIASES = {
+    "HashTrieMap": "rpds.HashTrieMap",
+    "Queue": "rpds.Queue",
+    "unittest.case.TestCase": "unittest.TestCase",
+}
+
+
+def _resolve_type_aliases(app, env, node, contnode):
+    if node.get("refdomain") == "py":
+        target = _TYPE_ALIASES.get(node.get("reftarget"))
+        if target is not None:
+            node["reftarget"] = target
+
+
+def setup(app):
+    app.connect("missing-reference", _resolve_type_aliases, priority=400)
+
 
 def entire_domain(host):
     return r"http.?://" + re.escape(host) + r"($|/.*)"
@@ -56,8 +77,8 @@ autosectionlabel_prefix_document = True
 # -- intersphinx --
 
 intersphinx_mapping = dict(
-    pyrsistent=("https://pyrsistent.readthedocs.io/en/latest/", None),
     python=("https://docs.python.org/3", None),
+    rpds=("https://rpds.readthedocs.io/en/stable/", None),
 )
 
 # -- sphinxcontrib-spelling --

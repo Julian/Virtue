@@ -3,13 +3,16 @@ Outputting and reporting for virtuous test runs.
 """
 
 from collections import defaultdict
+from collections.abc import Callable, Iterable, Iterator
 from traceback import format_exception
+from types import TracebackType
+from typing import IO, Any, ClassVar
 import json
 import sys
 import time
+import unittest
 
-from pyrsistent import m, v
-from pyrsistent.typing import PMap, PVector
+from rpds import HashTrieMap, Queue
 import attrs
 
 
@@ -21,10 +24,10 @@ class _DelayedMessage:
 
     width: int
     status: str
-    subject: str
+    subject: unittest.TestCase
     body: str = ""
 
-    def lines(self):
+    def lines(self) -> Iterator[str]:
         yield "=" * self.width
         yield "\n"
         yield self.status
@@ -42,7 +45,16 @@ class Outputter:
     ERROR, FAIL, OK, SKIPPED = "[ERROR]", "[FAIL]", "[OK]", "[SKIPPED]"
     EXPECTED_FAILURE, UNEXPECTED_SUCCESS = "[XFAIL]", "[UNEXPECTED SUCCESS]"
 
-    _COLORS = [
+    _error: str
+    _fail: str
+    _failed: str
+    _ok: str
+    _passed: str
+    _skipped: str
+    _unexpected_success: str
+    _expected_failure: str
+
+    _COLORS: ClassVar[list[tuple[str, str, str]]] = [
         ("_error", "RED", "E"),
         ("_fail", "RED", "F"),
         ("_failed", "RED", FAILED),
@@ -53,7 +65,7 @@ class Outputter:
         ("_expected_failure", "BLUE", "x"),
     ]
 
-    def __init__(self, colored=True, line_width=120):
+    def __init__(self, colored: bool = True, line_width: int = 120) -> None:
         self.line_width = line_width
         self._column = 0
 
@@ -68,7 +80,7 @@ class Outputter:
             for attribute, _, text in self._COLORS:
                 setattr(self, attribute, text)
 
-        self._later = {
+        self._later: dict[str, defaultdict[str, list[_DelayedMessage]]] = {
             status: defaultdict(list)
             for status in [
                 self.SKIPPED,
@@ -79,22 +91,36 @@ class Outputter:
             ]
         }
 
-    def _show_later(self, **kwargs):
-        message = _DelayedMessage(width=self.line_width, **kwargs)
+    def _show_later(
+        self,
+        status: str,
+        subject: unittest.TestCase,
+        body: str = "",
+    ) -> None:
+        message = _DelayedMessage(
+            width=self.line_width,
+            status=status,
+            subject=subject,
+            body=body,
+        )
         self._later[message.status][message.body].append(message)
 
-    def _dot(self, symbol):
+    def _dot(self, symbol: str) -> Iterator[str]:
         if self._column and self._column % self.line_width == 0:
             yield "\n"
         self._column += 1
         yield symbol
 
-    def run_started(self):
+    def run_started(self) -> Iterable[str] | None:
         """
         Output nothing.
         """
 
-    def run_stopped(self, recorder, runtime):
+    def run_stopped(
+        self,
+        recorder: "Recorder",
+        runtime: float,
+    ) -> Iterator[str]:
         """
         Output all the messages stored for later, as well as a final summary.
         """
@@ -102,7 +128,11 @@ class Outputter:
             yield "\n"
         yield from self._summarize(recorder, runtime)
 
-    def _summarize(self, recorder, runtime):
+    def _summarize(
+        self,
+        recorder: "Recorder",
+        runtime: float,
+    ) -> Iterator[str]:
         for status in self._later.values():
             for messages in status.values():
                 if not messages:
@@ -153,17 +183,25 @@ class Outputter:
 
         yield "\n"
 
-    def test_started(self, test):
+    def test_started(self, test: unittest.TestCase) -> Iterable[str] | None:
         """
         Output nothing.
         """
 
-    def test_stopped(self, test):
+    def test_stopped(self, test: unittest.TestCase) -> Iterable[str] | None:
         """
         Output nothing.
         """
 
-    def test_errored(self, test, exc_info):
+    def test_errored(
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> Iterable[str]:
         """
         Output an error.
         """
@@ -174,7 +212,15 @@ class Outputter:
         )
         return self._dot(self._error)
 
-    def test_failed(self, test, exc_info):
+    def test_failed(
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> Iterable[str]:
         """
         Output a failure.
         """
@@ -185,39 +231,67 @@ class Outputter:
         )
         return self._dot(self._fail)
 
-    def test_skipped(self, test, reason):
+    def test_skipped(
+        self,
+        test: unittest.TestCase,
+        reason: str,
+    ) -> Iterable[str]:
         """
         Output a skip.
         """
         self._show_later(status=self.SKIPPED, body=reason, subject=test)
         return self._dot(self._skipped)
 
-    def test_expectedly_failed(self, test, exc_info):
+    def test_expectedly_failed(
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> Iterable[str]:
         """
         Output an expected failure.
         """
         self._show_later(status=self.EXPECTED_FAILURE, subject=test)
         return self._dot(self._expected_failure)
 
-    def test_unexpectedly_succeeded(self, test):
+    def test_unexpectedly_succeeded(
+        self,
+        test: unittest.TestCase,
+    ) -> Iterable[str]:
         """
         Output an unexpected success.
         """
         self._show_later(status=self.UNEXPECTED_SUCCESS, subject=test)
         return self._dot(self._unexpected_success)
 
-    def test_succeeded(self, test):
+    def test_succeeded(self, test: unittest.TestCase) -> Iterable[str]:
         """
         Output a success.
         """
         return self._dot(self._ok)
 
-    def subtest_succeeded(self, test, subtest):
+    def subtest_succeeded(
+        self,
+        test: unittest.TestCase,
+        subtest: unittest.TestCase,
+    ) -> Iterable[str] | None:
         """
         Output nothing.
         """
 
-    def subtest_failed(self, test, subtest, exc_info):
+    def subtest_failed(
+        self,
+        test: unittest.TestCase,
+        subtest: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> Iterable[str]:
         """
         Output a failed subtest.
         """
@@ -228,7 +302,16 @@ class Outputter:
         )
         return self._dot(self._fail)
 
-    def subtest_errored(self, test, subtest, exc_info):
+    def subtest_errored(
+        self,
+        test: unittest.TestCase,
+        subtest: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> Iterable[str]:
         """
         Output an errored subtest.
         """
@@ -245,11 +328,11 @@ class TreeOutputter(Outputter):
     An outputter that renders a tree of modules, classes and test methods.
     """
 
-    _last_test_class = None
-    _last_test_module = None
-    _current_subtests_test = None
+    _last_test_class: type[unittest.TestCase] | None = None
+    _last_test_module: str | None = None
+    _current_subtests_test: str | None = None
 
-    _COLORS = [
+    _COLORS: ClassVar[list[tuple[str, str, str]]] = [
         ("_error", "RED", Outputter.ERROR),
         ("_fail", "RED", Outputter.FAIL),
         ("_failed", "RED", Outputter.FAILED),
@@ -260,17 +343,26 @@ class TreeOutputter(Outputter):
         ("_expected_failure", "BLUE", Outputter.EXPECTED_FAILURE),
     ]
 
-    def __init__(self, colored=True, line_width=120, indent=" " * 2):
+    def __init__(
+        self,
+        colored: bool = True,
+        line_width: int = 120,
+        indent: str = " " * 2,
+    ) -> None:
         super().__init__(colored=colored, line_width=line_width)
         self.indent = indent
 
-    def run_stopped(self, recorder, runtime):
+    def run_stopped(
+        self,
+        recorder: "Recorder",
+        runtime: float,
+    ) -> Iterator[str]:
         """
         Output all the messages stored for later, as well as a final summary.
         """
         yield from self._summarize(recorder, runtime)
 
-    def test_started(self, test):
+    def test_started(self, test: unittest.TestCase) -> Iterator[str]:
         """
         Output the test name.
         """
@@ -288,7 +380,15 @@ class TreeOutputter(Outputter):
             yield cls.__name__
             yield "\n"
 
-    def test_errored(self, test, exc_info):
+    def test_errored(
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> str:
         """
         Output an error.
         """
@@ -299,7 +399,15 @@ class TreeOutputter(Outputter):
         )
         return self._format_line(test, self._error)
 
-    def test_failed(self, test, exc_info):
+    def test_failed(
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> str:
         """
         Output a failure.
         """
@@ -310,34 +418,51 @@ class TreeOutputter(Outputter):
         )
         return self._format_line(test, self._fail)
 
-    def test_skipped(self, test, reason):
+    def test_skipped(self, test: unittest.TestCase, reason: str) -> str:
         """
         Output a skip.
         """
         self._show_later(status=self.SKIPPED, body=reason, subject=test)
         return self._format_line(test, self._skipped)
 
-    def test_expectedly_failed(self, test, exc_info):
+    def test_expectedly_failed(
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> str:
         """
         Output an expected failure.
         """
         self._show_later(status=self.EXPECTED_FAILURE, subject=test)
         return self._format_line(test, self._expected_failure)
 
-    def test_unexpectedly_succeeded(self, test):
+    def test_unexpectedly_succeeded(self, test: unittest.TestCase) -> str:
         """
         Output an unexpected success.
         """
         self._show_later(status=self.UNEXPECTED_SUCCESS, subject=test)
         return self._format_line(test, self._unexpected_success)
 
-    def test_succeeded(self, test):
+    def test_succeeded(self, test: unittest.TestCase) -> str:
         """
         Output a success.
         """
         return self._format_line(test, self._ok)
 
-    def subtest_failed(self, test, subtest, exc_info):
+    def subtest_failed(
+        self,
+        test: unittest.TestCase,
+        subtest: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> str:
         """
         Output a failed subtest.
         """
@@ -348,7 +473,16 @@ class TreeOutputter(Outputter):
         )
         return self._format_subtest_result(test, subtest, self._fail)
 
-    def subtest_errored(self, test, subtest, exc_info):
+    def subtest_errored(
+        self,
+        test: unittest.TestCase,
+        subtest: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> str:
         """
         Output an errored subtest.
         """
@@ -359,11 +493,16 @@ class TreeOutputter(Outputter):
         )
         return self._format_subtest_result(test, subtest, self._error)
 
-    def _format_line(self, test, result):
+    def _format_line(self, test: unittest.TestCase, result: str) -> str:
         before = f"{self.indent}{self.indent}{test._testMethodName} ..."
         return self._pad_center(left=before, right=result) + "\n"
 
-    def _format_subtest_result(self, test, subtest, result):
+    def _format_subtest_result(
+        self,
+        test: unittest.TestCase,
+        subtest: Any,
+        result: str,
+    ) -> str:
         if self._current_subtests_test != test.id():
             before = f"{self.indent}{self.indent}{test._testMethodName}\n"
         else:
@@ -372,7 +511,7 @@ class TreeOutputter(Outputter):
         line = f"{self.indent * 3}{subtest._subDescription()[1:-1]} ..."
         return f"{before}{self._pad_center(left=line, right=result)}\n"
 
-    def _pad_center(self, left, right):
+    def _pad_center(self, left: str, right: str) -> str:
         space = self.line_width - len(left) - len(right)
         return left + " " * space + right
 
@@ -383,14 +522,22 @@ class JSONOutputter:
     An outputter that renders test results as machine-parseable JSON.
     """
 
-    _tests: dict = attrs.field(factory=dict, init=False, repr=False)
+    _tests: dict[str, dict[str, str]] = attrs.field(
+        factory=dict,
+        init=False,
+        repr=False,
+    )
 
-    def run_started(self):
+    def run_started(self) -> None:
         """
         Output nothing.
         """
 
-    def run_stopped(self, recorder, runtime):
+    def run_stopped(
+        self,
+        recorder: "Recorder",
+        runtime: float,
+    ) -> Iterator[str]:
         """
         Output the complete test run report as JSON.
         """
@@ -404,17 +551,25 @@ class JSONOutputter:
         yield json.dumps(payload)
         yield "\n"
 
-    def test_started(self, test):
+    def test_started(self, test: unittest.TestCase) -> None:
         """
         Output nothing.
         """
 
-    def test_stopped(self, test):
+    def test_stopped(self, test: unittest.TestCase) -> None:
         """
         Output nothing.
         """
 
-    def test_errored(self, test, exc_info):
+    def test_errored(
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> None:
         """
         Record an error.
         """
@@ -423,7 +578,15 @@ class JSONOutputter:
             "traceback": "".join(format_exception(*exc_info)),
         }
 
-    def test_failed(self, test, exc_info):
+    def test_failed(
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> None:
         """
         Record a failure.
         """
@@ -432,7 +595,7 @@ class JSONOutputter:
             "traceback": "".join(format_exception(*exc_info)),
         }
 
-    def test_skipped(self, test, reason):
+    def test_skipped(self, test: unittest.TestCase, reason: str) -> None:
         """
         Record a skip.
         """
@@ -441,7 +604,15 @@ class JSONOutputter:
             "reason": reason,
         }
 
-    def test_expectedly_failed(self, test, exc_info):
+    def test_expectedly_failed(
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> None:
         """
         Record an expected failure.
         """
@@ -450,25 +621,38 @@ class JSONOutputter:
             "traceback": "".join(format_exception(*exc_info)),
         }
 
-    def test_unexpectedly_succeeded(self, test):
+    def test_unexpectedly_succeeded(self, test: unittest.TestCase) -> None:
         """
         Record an unexpected success.
         """
         self._tests[test.id()] = {"status": "unexpected_success"}
 
-    def test_succeeded(self, test):
+    def test_succeeded(self, test: unittest.TestCase) -> None:
         """
         Record a success.
         """
         self._tests[test.id()] = {"status": "succeeded"}
 
-    def subtest_succeeded(self, test, subtest):
+    def subtest_succeeded(
+        self,
+        test: unittest.TestCase,
+        subtest: unittest.TestCase,
+    ) -> None:
         """
         Record a passing subtest.
         """
         self._tests[subtest.id()] = {"status": "succeeded"}
 
-    def subtest_failed(self, test, subtest, exc_info):
+    def subtest_failed(
+        self,
+        test: unittest.TestCase,
+        subtest: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> None:
         """
         Record a failed subtest.
         """
@@ -477,7 +661,16 @@ class JSONOutputter:
             "traceback": "".join(format_exception(*exc_info)),
         }
 
-    def subtest_errored(self, test, subtest, exc_info):
+    def subtest_errored(
+        self,
+        test: unittest.TestCase,
+        subtest: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> None:
         """
         Record an errored subtest.
         """
@@ -504,53 +697,71 @@ class Counter:
     subtest_failures: int = 0
     subtest_errors: int = 0
 
-    shouldStop = False
+    shouldStop: bool = attrs.field(
+        default=False,
+        init=False,
+        repr=False,
+        eq=False,
+    )
 
     @property
-    def count(self):
+    def count(self) -> int:
         """
         Return a total count of all tests.
         """
-        return sum(attrs.astuple(self))
+        return sum(attrs.astuple(self, filter=lambda f, _: f.init))
 
     testsRun = count
 
-    def startTest(self, test):  # noqa: D102
+    def startTest(self, test: Any) -> None:  # noqa: D102
         pass
 
-    def stopTest(self, test):  # noqa: D102
+    def stopTest(self, test: Any) -> None:  # noqa: D102
         pass
 
-    def addError(self, test, exc_info):  # noqa: D102
+    def addError(self, test: Any, exc_info: Any) -> None:  # noqa: D102
         self.errors += 1
 
-    def addFailure(self, test, exc_info):  # noqa: D102
+    def addFailure(self, test: Any, exc_info: Any) -> None:  # noqa: D102
         self.failures += 1
 
-    def addSkip(self, test, reason):  # noqa: D102
+    def addSkip(self, test: Any, reason: str) -> None:  # noqa: D102
         self.skips += 1
 
-    def addExpectedFailure(self, *args, **kwargs):  # noqa: D102
+    def addExpectedFailure(self, *args: Any, **kwargs: Any) -> None:  # noqa: D102
         self.expected_failures += 1
 
-    def addUnexpectedSuccess(self, test):  # noqa: D102
+    def addUnexpectedSuccess(self, test: Any) -> None:  # noqa: D102
         self.unexpected_successes += 1
 
-    def addSuccess(self, test):  # noqa: D102
+    def addSuccess(self, test: Any) -> None:  # noqa: D102
         self.successes += 1
 
-    def addDuration(self, test, elapsed):  # noqa: D102
+    def addDuration(self, test: Any, elapsed: float) -> None:  # noqa: D102
         pass
 
-    def addSubTest(self, test, subtest, outcome):  # noqa: D102
+    def addSubTest(  # noqa: D102
+        self,
+        test: Any,
+        subtest: Any,
+        outcome: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ]
+        | None,
+    ) -> None:
         if outcome is None:
             self.subtest_successes += 1
-        elif issubclass(outcome[0], test.failureException):
+        elif outcome[0] is not None and issubclass(
+            outcome[0],
+            test.failureException,
+        ):
             self.subtest_failures += 1
         else:
             self.subtest_errors += 1
 
-    def wasSuccessful(self):  # noqa: D102
+    def wasSuccessful(self) -> bool:  # noqa: D102
         return not (
             self.errors
             or self.failures
@@ -566,32 +777,40 @@ class Recorder:
     Record test results for later inspection.
     """
 
-    errors: PVector = v()
-    failures: PVector = v()
-    skips: PVector = v()
-    successes: PVector = v()
-    expected_failures: PVector = v()
-    unexpected_successes: PVector = v()
+    errors: "Queue[tuple[Any, Any]]" = Queue()
+    failures: "Queue[tuple[Any, Any]]" = Queue()
+    skips: "Queue[Any]" = Queue()
+    successes: "Queue[Any]" = Queue()
+    expected_failures: "Queue[tuple[Any, Any]]" = Queue()
+    unexpected_successes: "Queue[Any]" = Queue()
 
-    subtest_successes: PMap = m()
-    subtest_failures: PMap = m()
-    subtest_errors: PMap = m()
+    subtest_successes: "HashTrieMap[Any, Queue[Any]]" = HashTrieMap()
+    subtest_failures: "HashTrieMap[Any, Queue[Any]]" = HashTrieMap()
+    subtest_errors: "HashTrieMap[Any, Queue[Any]]" = HashTrieMap()
 
-    shouldStop = False
+    shouldStop: bool = attrs.field(
+        default=False,
+        init=False,
+        repr=False,
+        eq=False,
+    )
 
     @property
-    def testsRun(self):  # noqa: D102
+    def testsRun(self) -> int:  # noqa: D102
         fields = attrs.astuple(
             self,
-            filter=lambda f, _: not f.name.startswith("subtest_"),
+            recurse=False,
+            filter=lambda f, _: f.init and not f.name.startswith("subtest_"),
         )
         # It seems addSuccess is called for tests with all passing subtests
         # but the reverse isn't true if a subtest fails...
-        tests_with_subtests = len(self.subtest_failures | self.subtest_errors)
+        tests_with_subtests = len(
+            self.subtest_failures.keys() | self.subtest_errors.keys(),
+        )
         return sum(len(each) for each in fields) + tests_with_subtests
 
     @property
-    def subtests(self):  # noqa: D102
+    def subtests(self) -> int:  # noqa: D102
         return sum(
             1
             for each in (
@@ -603,59 +822,76 @@ class Recorder:
             for _ in value
         )
 
-    def startTestRun(self):  # noqa: D102
+    def startTestRun(self) -> None:  # noqa: D102
         pass
 
-    def stopTestRun(self):  # noqa: D102
+    def stopTestRun(self) -> None:  # noqa: D102
         pass
 
-    def startTest(self, test):  # noqa: D102
+    def startTest(self, test: Any) -> None:  # noqa: D102
         pass
 
-    def stopTest(self, test):  # noqa: D102
+    def stopTest(self, test: Any) -> None:  # noqa: D102
         pass
 
-    def addError(self, test, exc_info):  # noqa: D102
-        self.errors = self.errors.append((test, exc_info))
+    def addError(self, test: Any, exc_info: Any) -> None:  # noqa: D102
+        self.errors = self.errors.enqueue((test, exc_info))
 
-    def addFailure(self, test, exc_info):  # noqa: D102
-        self.failures = self.failures.append((test, exc_info))
+    def addFailure(self, test: Any, exc_info: Any) -> None:  # noqa: D102
+        self.failures = self.failures.enqueue((test, exc_info))
 
-    def addExpectedFailure(self, test, exc_info):  # noqa: D102
-        self.expected_failures = self.expected_failures.append(
+    def addExpectedFailure(  # noqa: D102
+        self,
+        test: Any,
+        exc_info: Any,
+    ) -> None:
+        self.expected_failures = self.expected_failures.enqueue(
             (test, exc_info),
         )
 
-    def addSkip(self, test, reason):  # noqa: D102
-        self.skips = self.skips.append(test)
+    def addSkip(self, test: Any, reason: str) -> None:  # noqa: D102
+        self.skips = self.skips.enqueue(test)
 
-    def addUnexpectedSuccess(self, test):  # noqa: D102
-        self.unexpected_successes = self.unexpected_successes.append(test)
+    def addUnexpectedSuccess(self, test: Any) -> None:  # noqa: D102
+        self.unexpected_successes = self.unexpected_successes.enqueue(test)
 
-    def addSuccess(self, test):  # noqa: D102
-        self.successes = self.successes.append(test)
+    def addSuccess(self, test: Any) -> None:  # noqa: D102
+        self.successes = self.successes.enqueue(test)
 
-    def addDuration(self, test, elapsed):  # noqa: D102
+    def addDuration(self, test: Any, elapsed: float) -> None:  # noqa: D102
         pass
 
-    def addSubTest(self, test, subtest, outcome):  # noqa: D102
+    def addSubTest(  # noqa: D102
+        self,
+        test: Any,
+        subtest: Any,
+        outcome: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ]
+        | None,
+    ) -> None:
         if outcome is None:
-            self.subtest_successes = self.subtest_successes.set(
+            self.subtest_successes = self.subtest_successes.insert(
                 test,
-                self.subtest_successes.get(test, v()).append(subtest),
+                self.subtest_successes.get(test, Queue()).enqueue(subtest),
             )
-        elif issubclass(outcome[0], test.failureException):
-            self.subtest_failures = self.subtest_failures.set(
+        elif outcome[0] is not None and issubclass(
+            outcome[0],
+            test.failureException,
+        ):
+            self.subtest_failures = self.subtest_failures.insert(
                 test,
-                self.subtest_failures.get(test, v()).append(subtest),
+                self.subtest_failures.get(test, Queue()).enqueue(subtest),
             )
         else:
-            self.subtest_errors = self.subtest_errors.set(
+            self.subtest_errors = self.subtest_errors.insert(
                 test,
-                self.subtest_errors.get(test, v()).append(subtest),
+                self.subtest_errors.get(test, Queue()).enqueue(subtest),
             )
 
-    def wasSuccessful(self):  # noqa: D102
+    def wasSuccessful(self) -> bool:  # noqa: D102
         return not (
             self.errors
             or self.failures
@@ -671,82 +907,135 @@ class ComponentizedReporter:
     Combine together outputting and recording capabilities.
     """
 
-    outputter = attrs.field(factory=Outputter)
-    recorder = attrs.field(factory=Recorder, repr=False)
-    stream = attrs.field(default=sys.stdout)
-    _time = attrs.field(default=time.time, repr=False)
+    outputter: Any = attrs.field(factory=Outputter)
+    recorder: Recorder = attrs.field(factory=Recorder, repr=False)
+    stream: IO[str] = attrs.field(default=sys.stdout)
+    _time: Callable[..., float] = attrs.field(default=time.time, repr=False)
 
-    failfast = False  # FIXME: needed for subtests?
-    shouldStop = False
+    failfast: bool = attrs.field(  # FIXME: needed for subtests?
+        default=False,
+        init=False,
+        repr=False,
+        eq=False,
+    )
+    shouldStop: bool = attrs.field(
+        default=False,
+        init=False,
+        repr=False,
+        eq=False,
+    )
+
+    _start_time: float = attrs.field(init=False, repr=False, eq=False)
 
     @property
-    def testsRun(self):  # noqa: D102
+    def testsRun(self) -> int:  # noqa: D102
         return self.recorder.testsRun
 
-    def startTestRun(self):  # noqa: D102
+    def startTestRun(self) -> None:  # noqa: D102
         self._start_time = self._time()
         self.recorder.startTestRun()
         self.stream.writelines(self.outputter.run_started() or "")
 
-    def stopTestRun(self):  # noqa: D102
+    def stopTestRun(self) -> None:  # noqa: D102
         self.recorder.stopTestRun()
         runtime = self._time() - self._start_time
         self.stream.writelines(
             self.outputter.run_stopped(self.recorder, runtime) or "",
         )
 
-    def startTest(self, test):  # noqa: D102
+    def startTest(self, test: unittest.TestCase) -> None:  # noqa: D102
         self.recorder.startTest(test)
         self.stream.writelines(self.outputter.test_started(test) or "")
 
-    def stopTest(self, test):  # noqa: D102
+    def stopTest(self, test: unittest.TestCase) -> None:  # noqa: D102
         self.recorder.stopTest(test)
         self.stream.writelines(self.outputter.test_stopped(test) or "")
 
-    def addError(self, test, exc_info):  # noqa: D102
+    def addError(  # noqa: D102
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> None:
         self.recorder.addError(test, exc_info)
         self.stream.writelines(
             self.outputter.test_errored(test, exc_info) or "",
         )
 
-    def addFailure(self, test, exc_info):  # noqa: D102
+    def addFailure(  # noqa: D102
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> None:
         self.recorder.addFailure(test, exc_info)
         self.stream.writelines(
             self.outputter.test_failed(test, exc_info) or "",
         )
 
-    def addSkip(self, test, reason):  # noqa: D102
+    def addSkip(self, test: unittest.TestCase, reason: str) -> None:  # noqa: D102
         self.recorder.addSkip(test, reason)
         self.stream.writelines(self.outputter.test_skipped(test, reason) or "")
 
-    def addExpectedFailure(self, test, exc_info):  # noqa: D102
+    def addExpectedFailure(  # noqa: D102
+        self,
+        test: unittest.TestCase,
+        exc_info: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ],
+    ) -> None:
         self.recorder.addExpectedFailure(test, exc_info)
         self.stream.writelines(
             self.outputter.test_expectedly_failed(test, exc_info) or "",
         )
 
-    def addUnexpectedSuccess(self, test):  # noqa: D102
+    def addUnexpectedSuccess(self, test: unittest.TestCase) -> None:  # noqa: D102
         self.recorder.addUnexpectedSuccess(test)
         self.stream.writelines(
             self.outputter.test_unexpectedly_succeeded(test) or "",
         )
 
-    def addSuccess(self, test):  # noqa: D102
+    def addSuccess(self, test: unittest.TestCase) -> None:  # noqa: D102
         self.recorder.addSuccess(test)
         self.stream.writelines(self.outputter.test_succeeded(test) or "")
 
-    def addDuration(self, test, elapsed):  # noqa: D102
+    def addDuration(  # noqa: D102
+        self,
+        test: unittest.TestCase,
+        elapsed: float,
+    ) -> None:
         self.recorder.addDuration(test, elapsed)
 
-    def addSubTest(self, test, subtest, outcome):  # noqa: D102
+    def addSubTest(  # noqa: D102
+        self,
+        test: unittest.TestCase,
+        subtest: unittest.TestCase,
+        outcome: tuple[
+            type[BaseException] | None,
+            BaseException | None,
+            TracebackType | None,
+        ]
+        | None,
+    ) -> None:
         self.recorder.addSubTest(test, subtest, outcome)
         if outcome is None:
             output = self.outputter.subtest_succeeded(test, subtest)
-        elif issubclass(outcome[0], test.failureException):
+        elif outcome[0] is not None and issubclass(
+            outcome[0],
+            test.failureException,
+        ):
             output = self.outputter.subtest_failed(test, subtest, outcome)
         else:
             output = self.outputter.subtest_errored(test, subtest, outcome)
         self.stream.writelines(output or "")
 
-    def wasSuccessful(self):  # noqa: D102
+    def wasSuccessful(self) -> bool:  # noqa: D102
         return self.recorder.wasSuccessful()

@@ -50,7 +50,7 @@ Contributing
 
 I'm Julian Berman.
 
-``virtue`` is on `GitHub <http://github.com/Julian/Virtue>`_.
+``virtue`` is on `GitHub <https://github.com/Julian/Virtue>`_.
 
 Get in touch, via GitHub or otherwise, if you've got something to contribute,
 it'd be most welcome!

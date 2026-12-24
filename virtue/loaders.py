@@ -11,6 +11,9 @@ import itertools
 from attrs import field, frozen
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from typing import Any
+
     from virtue.locators import ObjectLocator
 
 
@@ -25,10 +28,10 @@ class AttributeLoader:
     selected test method).
     """
 
-    cls: type
+    cls: type[Any]
     attribute: str
 
-    def load(self):
+    def load(self) -> list[Any]:
         """
         Load as a single test.
         """
@@ -44,7 +47,7 @@ class ModuleLoader:
     locator: ObjectLocator = field(repr=False)
     name: str
 
-    def load(self):
+    def load(self) -> Iterator[Any]:
         """
         Load all test cases in the module.
         """

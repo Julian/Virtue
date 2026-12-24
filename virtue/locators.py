@@ -2,8 +2,11 @@
 Loaders find tests which are referenced by names, preparing them for running.
 """
 
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from pkgutil import resolve_name, walk_packages
+from types import ModuleType
+from typing import Any
 from unittest import TestCase
 import importlib
 import inspect
@@ -20,7 +23,7 @@ class UnableToLoad(Exception):
     """
 
 
-def _path_to_module(name: str):
+def _path_to_module(name: str) -> ModuleType:
     path = Path(name).resolve()
     if not path.exists():
         raise FileNotFoundError(name)
@@ -39,7 +42,7 @@ def _path_to_module(name: str):
     return importlib.import_module(".".join(reversed(parts)))
 
 
-def prefixed_by(prefix):
+def prefixed_by(prefix: str) -> Callable[..., bool]:
     """
     Make a callable returning True for names starting with the given prefix.
 
@@ -50,14 +53,14 @@ def prefixed_by(prefix):
 
     """
 
-    def prefixed_by_(name, value=None):
+    def prefixed_by_(name: str, value: Any = None) -> bool:
         return name.startswith(prefix)
 
     prefixed_by_.__name__ += prefix
     return prefixed_by_
 
 
-def inherits_from_TestCase(attr, cls):
+def inherits_from_TestCase(attr: str, cls: type[Any]) -> bool:
     """
     Return true if a class inherits from `unittest.TestCase`.
     """
@@ -93,13 +96,22 @@ class ObjectLocator:
     """
 
     #: Whether an object is a test method or not
-    is_test_method = field(default=prefixed_by("test"), repr=False)
+    is_test_method: Callable[[str, Any], bool] = field(
+        default=prefixed_by("test"),
+        repr=False,
+    )
     #: Whether an object is a test class or not
-    is_test_class = field(default=inherits_from_TestCase, repr=False)
+    is_test_class: Callable[[str, Any], bool] = field(
+        default=inherits_from_TestCase,
+        repr=False,
+    )
     #: Whether an object is a test module or not
-    is_test_module = field(default=prefixed_by("test_"), repr=False)
+    is_test_module: Callable[[str], bool] = field(
+        default=prefixed_by("test_"),
+        repr=False,
+    )
 
-    def __attrs_post_init__(self):
+    def __attrs_post_init__(self) -> None:
         is_cls, self.is_test_class = (
             self.is_test_class,
             lambda attr, cls: inspect.isclass(cls) and is_cls(attr, cls),
@@ -109,7 +121,10 @@ class ObjectLocator:
             lambda attr, val: callable(val) and is_meth(attr, val),
         )
 
-    def locate_by_name(self, name):
+    def locate_by_name(
+        self,
+        name: str,
+    ) -> Iterable[AttributeLoader | ModuleLoader]:
         """
         Locate any tests found in the object referred to by the given name.
 
@@ -130,17 +145,9 @@ class ObjectLocator:
             return self.locate_in(obj)
         except UnableToLoad:
             class_name, _, method_name = name.rpartition(".")
-
-            try:
-                cls = resolve_name(class_name)
-            except ValueError:
-                class_name, _, method_name = name.rpartition(".")
-                cls = resolve_name(class_name)
-                if inspect.isclass(cls):
-                    return [AttributeLoader(cls=cls, attribute=method_name)]
-            else:
-                if inspect.isclass(cls):
-                    return [AttributeLoader(cls=cls, attribute=method_name)]
+            cls = resolve_name(class_name)
+            if inspect.isclass(cls):
+                return [AttributeLoader(cls=cls, attribute=method_name)]
 
             # Aliased attributes
             fqon = f"{obj.__module__}.{obj.__qualname__}"
@@ -151,7 +158,7 @@ class ObjectLocator:
 
             raise
 
-    def locate_in(self, obj):
+    def locate_in(self, obj: Any) -> Iterator[AttributeLoader | ModuleLoader]:
         """
         Attempt to locate the test cases in the given object (of any kind).
         """
@@ -169,7 +176,7 @@ class ObjectLocator:
                 f"Can't determine the appropriate way to load {obj!r}",
             )
 
-    def locate_in_package(self, package):
+    def locate_in_package(self, package: ModuleType) -> Iterator[ModuleLoader]:
         """
         Locate all of the test cases contained in the given package.
         """
@@ -186,7 +193,10 @@ class ObjectLocator:
             if self.is_test_module(name):
                 yield ModuleLoader(locator=self, name=fqmn)
 
-    def locate_in_module(self, module):
+    def locate_in_module(
+        self,
+        module: ModuleType,
+    ) -> Iterator[AttributeLoader]:
         """
         Locate all of the test cases contained in the given module.
         """
@@ -194,7 +204,7 @@ class ObjectLocator:
             if self.is_test_class(attribute, value):
                 yield from self.locate_in_class(value)
 
-    def locate_in_class(self, cls):
+    def locate_in_class(self, cls: type[Any]) -> Iterator[AttributeLoader]:
         """
         Locate the methods on the given class that are test cases.
         """
