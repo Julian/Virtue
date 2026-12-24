@@ -75,15 +75,9 @@ def build(session):
     """
     Build a distribution suitable for PyPI and check its validity.
     """
-    session.install("build[uv]", "twine")
+    session.install("twine")
     with TemporaryDirectory() as tmpdir:
-        session.run(
-            "pyproject-build",
-            "--installer=uv",
-            ROOT,
-            "--outdir",
-            tmpdir,
-        )
+        session.run("uv", "build", ROOT, "--out-dir", tmpdir, external=True)
         session.run("twine", "check", "--strict", tmpdir + "/*")
 
 
@@ -94,6 +88,7 @@ def style(session):
     """
     session.install("ruff")
     session.run("ruff", "check", ROOT)
+    session.run("ruff", "format", "--check", ROOT)
 
 
 @session()
@@ -101,8 +96,17 @@ def typing(session):
     """
     Check static typing.
     """
-    session.install("mypy", "types-colorama", ROOT)
-    session.run("mypy", "--config", PYPROJECT, PACKAGE)
+    install(session)
+    session.install("ty")
+    session.run(
+        "ty",
+        "check",
+        "--error-on-warning",
+        "--python",
+        session.virtualenv.location,
+        *session.posargs,
+        PACKAGE,
+    )
 
 
 @session(tags=["docs"])

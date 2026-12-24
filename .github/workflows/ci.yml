@@ -98,7 +98,7 @@ jobs:
           enable-cache: ${{ github.ref_type != 'tag' }} # zizmor: ignore[cache-poisoning]
 
       - name: Build our distributions
-        run: uv run --frozen --with 'build[uv]' -m build --installer=uv
+        run: uv build
 
       - name: Publish to PyPI
         if: github.event_name == 'push' && startsWith(github.event.ref, 'refs/tags')
