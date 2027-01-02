@@ -150,6 +150,26 @@ class TestRun(unittest.TestCase):
 class TestRunOutput(unittest.TestCase):
     outputter_cls = Outputter
 
+    def test_summary_shows_skips_before_failures_and_errors(self):
+        stream = StringIO()
+        reporter = ComponentizedReporter(
+            outputter=self.outputter_cls(colored=False),
+            stream=stream,
+        )
+        runner.run(
+            reporter=reporter,
+            tests=[
+                "virtue.tests.samples.failures_and_errors",
+                "virtue.tests.samples.repeated_similar_output.Foo.test_a",
+            ],
+        )
+
+        # Only summary headings occupy a line of their own in both formats.
+        lines = stream.getvalue().splitlines()
+        skip = lines.index("[SKIPPED]")
+        self.assertLess(skip, lines.index("[FAIL]"))
+        self.assertLess(skip, lines.index("[ERROR]"))
+
     def assertOutputIs(self, expected, **kwargs):
         stream = StringIO()
         reporter = ComponentizedReporter(
